@@ -1,0 +1,2 @@
+# stocker
+Trading made easy
