@@ -10,8 +10,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
+    from app.db.models.company_peer import CompanyPeer
     from app.db.models.financial_quarter import FinancialQuarter
     from app.db.models.fundamental_score import FundamentalScore
+    from app.db.models.market_price import MarketPrice
+    from app.db.models.valuation_snapshot import ValuationSnapshot
 
 
 class Company(TimestampMixin, Base):
@@ -32,6 +35,17 @@ class Company(TimestampMixin, Base):
     )
     fundamental_scores: Mapped[list["FundamentalScore"]] = relationship(
         back_populates="company", cascade="all, delete-orphan"
+    )
+    market_prices: Mapped[list["MarketPrice"]] = relationship(
+        back_populates="company", cascade="all, delete-orphan"
+    )
+    valuation_snapshots: Mapped[list["ValuationSnapshot"]] = relationship(
+        back_populates="company", cascade="all, delete-orphan"
+    )
+    peers: Mapped[list["CompanyPeer"]] = relationship(
+        back_populates="company",
+        cascade="all, delete-orphan",
+        foreign_keys="CompanyPeer.company_id",
     )
 
     __table_args__ = (

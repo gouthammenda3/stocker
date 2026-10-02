@@ -84,6 +84,17 @@ _EQUITY_TAGS = [
 ]
 _DEBT_CURRENT_TAGS = ["LongTermDebtCurrent", "DebtCurrent"]
 _DEBT_NONCURRENT_TAGS = ["LongTermDebtNoncurrent"]
+_DEPRECIATION_AMORTIZATION_TAGS = [
+    "DepreciationDepletionAndAmortization",
+    "DepreciationAmortizationAndAccretionNet",
+    "DepreciationAndAmortization",
+    "Depreciation",
+]
+#: dei namespace (cover-page fact, one value per filing) is preferred since
+#: it is the figure a filer directly attests to; the us-gaap tag is a
+#: fallback some filers use instead.
+_SHARES_OUTSTANDING_DEI_TAGS = ["EntityCommonStockSharesOutstanding"]
+_SHARES_OUTSTANDING_GAAP_FALLBACK_TAGS = ["CommonStockSharesOutstanding"]
 
 _FP_TO_QUARTER = {"Q1": 1, "Q2": 2, "Q3": 3, "Q4": 4}
 _FP_TO_QUARTER_WITH_FY = {"Q1": 1, "Q2": 2, "Q3": 3, "Q4": 4, "FY": 4}
@@ -123,12 +134,18 @@ def sic_to_sector(sic: str | int | None) -> str | None:
     return None
 
 
-def _facts_for_tags(company_facts: dict[str, Any], tags: list[str]) -> list[dict[str, Any]]:
-    us_gaap = company_facts.get("facts", {}).get("us-gaap", {})
+def _facts_for_tags(
+    company_facts: dict[str, Any],
+    tags: list[str],
+    *,
+    taxonomy: str = "us-gaap",
+    unit: str = "USD",
+) -> list[dict[str, Any]]:
+    namespace = company_facts.get("facts", {}).get(taxonomy, {})
     for tag in tags:
-        node = us_gaap.get(tag)
-        if node and node.get("units", {}).get("USD"):
-            return node["units"]["USD"]
+        node = namespace.get(tag)
+        if node and node.get("units", {}).get(unit):
+            return node["units"][unit]
     return []
 
 
@@ -245,6 +262,10 @@ def normalize_company_facts(
         _quarterly_duration_facts(_facts_for_tags(company_facts, _CAPEX_TAGS)),
         _annual_duration_facts(_facts_for_tags(company_facts, _CAPEX_TAGS)),
     )
+    depreciation_amortization = _fill_derived_q4(
+        _quarterly_duration_facts(_facts_for_tags(company_facts, _DEPRECIATION_AMORTIZATION_TAGS)),
+        _annual_duration_facts(_facts_for_tags(company_facts, _DEPRECIATION_AMORTIZATION_TAGS)),
+    )
 
     cash = _instant_facts_by_period(_facts_for_tags(company_facts, _CASH_TAGS))
     assets = _instant_facts_by_period(_facts_for_tags(company_facts, _ASSETS_TAGS))
@@ -254,7 +275,7 @@ def normalize_company_facts(
 
     all_periods = set(revenue) | set(gross_profit) | set(operating_income) | set(net_income)
     all_periods |= set(eps_diluted) | set(ocf) | set(capex) | set(cash) | set(assets) | set(equity)
-    all_periods |= set(debt_current) | set(debt_noncurrent)
+    all_periods |= set(debt_current) | set(debt_noncurrent) | set(depreciation_amortization)
 
     quarters: list[QuarterlyFinancials] = []
     for key in sorted(all_periods):
@@ -265,6 +286,7 @@ def normalize_company_facts(
             or net_income.get(key)
             or cash.get(key)
             or assets.get(key)
+            or depreciation_amortization.get(key)
         )
         if source_fact is None:
             continue  # pragma: no cover - defensive, unreachable given all_periods construction
@@ -296,12 +318,54 @@ def normalize_company_facts(
                 total_assets=_val(assets, key),
                 total_debt=total_debt,
                 shareholders_equity=_val(equity, key),
+                depreciation_and_amortization=_val(depreciation_amortization, key),
             )
         )
 
     if max_quarters:
         quarters = quarters[-max_quarters:]
     return quarters
+
+
+def extract_shares_outstanding_series(company_facts: dict[str, Any]) -> list[tuple[date, float]]:
+    """Extract an ascending (as_of_date, shares_outstanding) series from a
+    companyfacts payload's ``dei:EntityCommonStockSharesOutstanding`` cover
+    page fact (falling back to the less common
+    ``us-gaap:CommonStockSharesOutstanding`` instant fact).
+
+    Each filing typically reports this value once as of its cover-page
+    date, so the resulting series is naturally point-in-time correct and
+    safe to use for ``as_of_date`` backtesting via ``shares_outstanding_as_of``.
+    """
+    facts = _facts_for_tags(
+        company_facts, _SHARES_OUTSTANDING_DEI_TAGS, taxonomy="dei", unit="shares"
+    )
+    if not facts:
+        facts = _facts_for_tags(
+            company_facts, _SHARES_OUTSTANDING_GAAP_FALLBACK_TAGS, taxonomy="us-gaap", unit="shares"
+        )
+
+    by_end_date: dict[str, dict[str, Any]] = {}
+    for f in facts:
+        end = f.get("end")
+        if not end:
+            continue
+        existing = by_end_date.get(end)
+        if existing is None or (f.get("filed") or "") >= (existing.get("filed") or ""):
+            by_end_date[end] = f
+
+    return [
+        (date.fromisoformat(end), float(f["val"]))
+        for end, f in sorted(by_end_date.items())
+    ]
+
+
+def shares_outstanding_as_of(series: list[tuple[date, float]], as_of: date) -> float | None:
+    """Return the most recent shares-outstanding observation known on or
+    before ``as_of`` -- the point-in-time-correct figure for backtesting,
+    never a later (look-ahead-biased) share count."""
+    candidates = [shares for observed_date, shares in series if observed_date <= as_of]
+    return candidates[-1] if candidates else None
 
 
 class SECClient:
@@ -392,6 +456,14 @@ class SECClient:
         """Fetch and normalize a company's quarterly financial history."""
         raw = await self.get_company_facts(cik)
         return normalize_company_facts(raw, max_quarters=max_quarters)
+
+    async def get_shares_outstanding_series(self, cik: str) -> list[tuple[date, float]]:
+        """Fetch and normalize a company's historical shares-outstanding
+        series (one observation per filing cover page), used to compute a
+        point-in-time-correct market cap for a given price date.
+        """
+        raw = await self.get_company_facts(cik)
+        return extract_shares_outstanding_series(raw)
 
     async def get_recent_filings(self, cik: str) -> list[FilingMetadata]:
         """Fetch recent filing metadata from the submissions endpoint.

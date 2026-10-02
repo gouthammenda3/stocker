@@ -60,6 +60,12 @@ class FinancialQuarter(TimestampMixin, Base):
     total_debt: Mapped[Decimal | None] = mapped_column(NUMERIC, nullable=True)
     shareholders_equity: Mapped[Decimal | None] = mapped_column(NUMERIC, nullable=True)
 
+    # --- Phase 2: valuation support ---
+    #: Depreciation & amortization for the period. Used only to derive
+    #: EBITDA (operating_income + D&A) for EV/EBITDA; never estimated when
+    #: missing. See app.calculations.valuation.ev_ebitda.
+    depreciation_and_amortization: Mapped[Decimal | None] = mapped_column(NUMERIC, nullable=True)
+
     company: Mapped["Company"] = relationship(back_populates="financial_quarters")
 
     __table_args__ = (

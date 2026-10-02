@@ -57,6 +57,8 @@ async def patched_session_local(monkeypatch, session_factory):
         "app.services.market_universe_service.AsyncSessionLocal",
         "app.services.financial_data_service.AsyncSessionLocal",
         "app.services.scoring_service.AsyncSessionLocal",
+        "app.services.peer_service.AsyncSessionLocal",
+        "app.services.valuation_scoring_service.AsyncSessionLocal",
     ]
     for target in targets:
         monkeypatch.setattr(target, session_factory)

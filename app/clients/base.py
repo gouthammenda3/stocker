@@ -49,6 +49,14 @@ class FilingMetadata:
     primary_document: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class PriceObservation:
+    """A single daily closing-price observation for one ticker."""
+
+    price_date: date
+    close_price: float
+
+
 class MarketDataProvider(ABC):
     """Abstraction for a market-data vendor supplying data SEC does not
     conveniently expose (primarily sector/industry classification in Phase
@@ -72,3 +80,26 @@ class MarketDataProvider(ABC):
     ) -> list[QuarterlyFinancials]:
         """Return normalized quarterly financials (fallback/alternative to
         SEC data; may be unsupported, returning an empty list)."""
+
+
+class PriceDataProvider(ABC):
+    """Abstraction for a market-price vendor (Phase 2). SEC EDGAR does not
+    publish stock prices, so this is the required second data source for
+    valuation metrics (market cap, P/E, EV/EBITDA, Price/FCF, etc.).
+
+    Implementations must clearly document whether returned prices are
+    split-adjusted -- see each concrete provider's docstring in
+    ``app.clients.price_data_client``.
+    """
+
+    @abstractmethod
+    async def get_current_price(self, ticker: str) -> PriceObservation | None:
+        """Return the most recent available daily close for ``ticker``, or
+        ``None`` if unavailable. Never fabricate a price."""
+
+    @abstractmethod
+    async def get_historical_prices(
+        self, ticker: str, start_date: date, end_date: date
+    ) -> list[PriceObservation]:
+        """Return daily close observations for ``ticker`` within the
+        inclusive ``[start_date, end_date]`` range, oldest first."""

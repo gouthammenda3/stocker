@@ -7,6 +7,7 @@ a restatement), but all other quarters are preserved untouched.
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -31,6 +32,29 @@ class FinancialRepository:
         stmt = (
             select(FinancialQuarter)
             .where(FinancialQuarter.company_id == company_id)
+            .order_by(FinancialQuarter.fiscal_year, FinancialQuarter.fiscal_quarter)
+        )
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def list_quarters_as_of(
+        self, company_id: int, as_of_date: date
+    ) -> list[FinancialQuarter]:
+        """Ascending quarters known to exist as of ``as_of_date``.
+
+        Critical for backtesting without look-ahead bias: only quarters
+        whose ``filing_date`` is on or before ``as_of_date`` are returned.
+        A quarter with no recorded ``filing_date`` is conservatively
+        excluded whenever an explicit ``as_of_date`` filter is requested,
+        since its availability on that date cannot be confirmed.
+        """
+        stmt = (
+            select(FinancialQuarter)
+            .where(
+                FinancialQuarter.company_id == company_id,
+                FinancialQuarter.filing_date.is_not(None),
+                FinancialQuarter.filing_date <= as_of_date,
+            )
             .order_by(FinancialQuarter.fiscal_year, FinancialQuarter.fiscal_quarter)
         )
         result = await self._session.execute(stmt)
@@ -78,6 +102,7 @@ class FinancialRepository:
             total_assets=_to_decimal(quarter.total_assets),
             total_debt=_to_decimal(quarter.total_debt),
             shareholders_equity=_to_decimal(quarter.shareholders_equity),
+            depreciation_and_amortization=_to_decimal(quarter.depreciation_and_amortization),
         )
 
         if existing is None:

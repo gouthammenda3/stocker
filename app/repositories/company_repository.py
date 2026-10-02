@@ -66,6 +66,31 @@ class CompanyRepository:
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
+    async def list_all_active(self, *, exchange: str | None = None) -> list[Company]:
+        """Return every active ``Company`` (no pagination) -- used by
+        Phase 2 peer-group calculation, which needs the full universe to
+        group companies by industry/sector."""
+        stmt = select(Company).where(Company.active.is_(True))
+        if exchange:
+            stmt = stmt.where(Company.exchange == exchange)
+        stmt = stmt.order_by(Company.ticker)
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def update_profile(
+        self, company: Company, *, sector: str | None, industry: str | None
+    ) -> Company:
+        """Enrich a company's sector/industry classification (Phase 2 peer
+        selection depends on these being populated; see
+        ``app.services.peer_service``). Only overwrites a field when a new
+        non-null value is supplied."""
+        if sector is not None:
+            company.sector = sector
+        if industry is not None:
+            company.industry = industry
+        await self._session.flush()
+        return company
+
     async def upsert(self, normalized: NormalizedCompany) -> tuple[Company, bool]:
         """Insert or update a company by ticker. Returns (Company, created)."""
         existing = await self.get_by_ticker(normalized.ticker)

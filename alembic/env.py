@@ -15,7 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.core.config import get_settings
 from app.db.base import Base
-from app.db.models import Company, FinancialQuarter, FundamentalScore  # noqa: F401 (registers models)
+from app.db.models import (  # noqa: F401 (registers models)
+    Company,
+    CompanyPeer,
+    FinancialQuarter,
+    FundamentalScore,
+    MarketPrice,
+    ValuationSnapshot,
+)
 
 config = context.config
 
