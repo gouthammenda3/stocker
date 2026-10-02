@@ -1,0 +1,16 @@
+[project]
+name = "stocker"
+version = "0.1.0"
+description = "Phase 1: NYSE fundamental data ingestion and screening platform"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["app"]
